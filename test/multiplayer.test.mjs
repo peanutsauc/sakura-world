@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {Client} from './transport-client.mjs';
+test('two players, exclusive possession, authority, movement, jump, chat, disconnect',async t=>{
+  const server=spawn(process.execPath,['server.mjs'],{cwd:new URL('../',import.meta.url),env:{...process.env,PORT:'0',HOST:'127.0.0.1',HOST_TOKEN:'test-host-only',NO_RUNTIME:'1'},stdio:['ignore','pipe','pipe']});
+  let stderr='';server.stderr.on('data',v=>stderr+=v);t.after(()=>server.kill());
+  const port=await new Promise((resolve,reject)=>{let out='';const timer=setTimeout(()=>reject(Error('Server startup timeout '+stderr)),5000);server.stdout.on('data',d=>{out+=d;const m=out.match(/http:\/\/localhost:(\d+)/);if(m){clearTimeout(timer);resolve(Number(m[1]));}});server.on('exit',()=>{clearTimeout(timer);reject(Error('Server exited '+stderr));});});
+  const first=await Client.connect(port);t.after(()=>first.close());first.send({type:'join',name:'A',token:'test-host-only'});const welcome=await first.wait('welcome');assert.equal(welcome.host,true);assert.match(welcome.room,/^[A-F0-9]{6}$/);const health=await (await fetch(`http://127.0.0.1:${port}/health`)).json();assert.match(health.version,/^1\./);assert.equal(welcome.settings.version,health.version);assert.equal(typeof welcome.settings.npcs.koharu.visible,'boolean');
+  const second=await Client.connect(port);t.after(()=>second.close());second.send({type:'join',name:'B',room:welcome.room});const two=await second.wait('welcome');assert.notEqual(two.actor,welcome.actor);assert.equal(two.host,false);
+  const third=await Client.connect(port);t.after(()=>third.close());third.send({type:'join',room:welcome.room});assert.match((await third.wait('notice')).text,/两位/);
+  second.send({type:'settings',interval:30,providers:{openai:{key:'unauthorized'}}});assert.match((await second.wait(v=>v.type==='notice'&&v.text.includes('本机房主'))).text,/本机房主/);
+  first.send({type:'settings',interval:20,npcs:{yuzu:{provider:'demo',prompt:'test'}}});const config=await second.wait('settings');assert.equal(config.settings.interval,30);assert.equal(config.settings.providers.openai.key,undefined);
+  first.send({type:'possess'});const possessed=await first.wait('possessed');assert.notEqual(possessed.actor,two.actor);assert.notEqual(possessed.actor,welcome.actor);
+  let state=await second.wait(v=>v.type==='state'&&v.actors.find(a=>a.id===possessed.actor)?.owner===welcome.id);assert.equal(state.players.length,2);assert.equal(state.actors.find(a=>a.id===welcome.actor).owner,null);
+  const before=state.actors.find(a=>a.id===possessed.actor);first.queue=[];second.queue=[];
+  first.send({type:'input',x:1,z:0,jump:true,run:true});state=await second.wait(v=>v.type==='state'&&v.actors.find(a=>a.id===possessed.actor).y>.1);const moved=state.actors.find(a=>a.id===possessed.actor);assert.ok(moved.x>before.x);assert.ok(moved.y>0);
+  first.send({type:'input',x:0,z:0});first.send({type:'chat',actor:welcome.actor,text:'跳一下'});const player=await second.wait(v=>v.type==='speech'&&v.kind==='player');assert.equal(player.text,'跳一下');const npc=await second.wait(v=>v.type==='speech'&&v.kind==='npc');assert.equal(npc.source,'demo');assert.match(npc.text,/跳/);
+  second.close();state=await first.wait(v=>v.type==='state'&&v.players.length===1);assert.equal(state.actors.find(a=>a.id===two.actor).owner,null);
+  const privateFile=await fetch(`http://127.0.0.1:${port}/.env`);assert.equal(privateFile.status,404);const info=await (await fetch(`http://127.0.0.1:${port}/api/info`)).json();assert.equal(info.url,undefined);assert.equal(info.hostToken,undefined);
+  const shutdown=await fetch(`http://127.0.0.1:${port}/api/shutdown`,{method:'POST'});assert.equal(shutdown.status,403);
+});

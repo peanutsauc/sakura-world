@@ -1,0 +1,12 @@
+import http from 'node:http';
+import {randomBytes} from 'node:crypto';
+import {EventEmitter} from 'node:events';
+export class Client extends EventEmitter{
+  constructor(){super();this.queue=[];this.buffer=Buffer.alloc(0);this.closed=false;}
+  static async connect(port){const c=new Client();await new Promise((resolve,reject)=>{const r=http.request({port,hostname:'127.0.0.1',path:'/ws',headers:{Connection:'Upgrade',Upgrade:'websocket','Sec-WebSocket-Version':'13','Sec-WebSocket-Key':randomBytes(16).toString('base64'),Origin:`http://127.0.0.1:${port}`}});r.on('upgrade',(res,socket,head)=>{c.socket=socket;socket.on('data',d=>c.read(d));socket.on('error',()=>{});socket.on('close',()=>{c.closed=true;c.emit('closed');});if(head.length)c.read(head);resolve();});r.on('error',reject);r.end();});return c;}
+  send(v){this.raw(1,Buffer.from(JSON.stringify(v)));}
+  raw(op,data){const mask=randomBytes(4);let h;if(data.length<126){h=Buffer.from([128|op,128|data.length]);}else if(data.length<65536){h=Buffer.alloc(4);h[0]=128|op;h[1]=128|126;h.writeUInt16BE(data.length,2);}else{h=Buffer.alloc(10);h[0]=128|op;h[1]=128|127;h.writeBigUInt64BE(BigInt(data.length),2);}const b=Buffer.from(data);for(let i=0;i<b.length;i++)b[i]^=mask[i%4];this.socket.write(Buffer.concat([h,mask,b]));}
+  read(data){this.buffer=Buffer.concat([this.buffer,data]);while(this.buffer.length>=2){let len=this.buffer[1]&127,off=2;if(len===126){if(this.buffer.length<4)return;len=this.buffer.readUInt16BE(2);off=4;}else if(len===127){if(this.buffer.length<10)return;len=Number(this.buffer.readBigUInt64BE(2));off=10;}if(this.buffer.length<off+len)return;const op=this.buffer[0]&15,b=this.buffer.subarray(off,off+len);this.buffer=this.buffer.subarray(off+len);if(op===9){this.raw(10,b);continue;}if(op===8){this.socket.end();continue;}if(op===1){const v=JSON.parse(b.toString());this.queue.push(v);this.emit('message',v);}}}
+  wait(predicate,timeout=4000){const check=v=>typeof predicate==='string'?v.type===predicate:predicate(v);const i=this.queue.findIndex(check);if(i>=0)return Promise.resolve(this.queue.splice(i,1)[0]);return new Promise((resolve,reject)=>{const t=setTimeout(()=>{this.off('message',f);reject(Error('Timed out waiting for '+predicate));},timeout);const f=v=>{if(check(v)){clearTimeout(t);this.off('message',f);const i=this.queue.indexOf(v);if(i>=0)this.queue.splice(i,1);resolve(v);}};this.on('message',f);});}
+  close(){this.socket?.destroy();}
+}

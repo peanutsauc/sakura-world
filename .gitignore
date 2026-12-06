@@ -1,0 +1,31 @@
+node_modules/
+.env
+.runtime.json
+.public-runtime.json
+.public-status.txt
+.public-url.txt
+public/public-link.json
+tools/
+*.log
+test-results/
+playwright-report/
+
+.local-model-runtime.json
+
+# Private credentials and machine-specific files
+llm apiKey/
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.gguf
+*.safetensors
+*.ckpt
+models/
+*.zip
+.DS_Store
+Thumbs.db
+.vscode/
+local-model.config.json

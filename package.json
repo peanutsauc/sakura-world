@@ -1,0 +1,20 @@
+{
+  "name": "sakura-world",
+  "version": "1.5.1",
+  "private": true,
+  "type": "module",
+  "description": "A small multiplayer shrine world with possessable AI characters",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/ai.test.mjs test/multiplayer.test.mjs test/perception.test.mjs test/vision-flow.test.mjs test/npc-policy.test.mjs test/npc-settings-flow.test.mjs test/sharing.test.mjs test/local-model.test.mjs test/local-flow.test.mjs test/movement.test.mjs test/prediction-flow.test.mjs test/art-assets.test.mjs",
+    "check": "node --check server.mjs && node --check public/game.js && node --check public/scene.js && node --check websocket.mjs && node --check ai.mjs && node --check navigation.mjs && node --check npc-policy.mjs && node --check public/sharing.js && node --check local-model.mjs && node --check public/movement.js && node --check public/sample-character.js && node --check public/art-assets.js && node --check scripts/prepare-art-assets.mjs",
+    "test:local": "node test/local-model-smoke.mjs",
+    "test:local:chat": "node test/local-chat-smoke.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "optionalDependencies": {
+    "three": "0.182.0"
+  }
+}
